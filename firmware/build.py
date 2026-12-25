@@ -10,9 +10,10 @@ SPDX-License-Identifier: Apache-2.0
     uv run firmware/build.py --overlay-only                                           # just refresh the overlay files
     uv run firmware/build.py --clean                                                  # wipe .pio build dir first
 
-Upstream is NEVER modified: only files are added (driver .ino, tasmota/cc1101_node/,
-tasmota/user_config_override.h, platformio_override.ini). The script refuses to build
-if the checkout is not at TASMOTA_SHA or if any tracked upstream file is dirty.
+Files are added (driver .ino, tasmota/cc1101_node/, tasmota/user_config_override.h,
+platformio_override.ini), and one upstream file is changed: overlay/usb-always-on.patch
+keeps USB on with no computer attached. The script refuses to build if the checkout is
+not at TASMOTA_SHA or if any other tracked upstream file is dirty.
 PlatformIO is invoked as `uv tool run --from platformio pio` (install once with
 `uv tool install platformio`).
 """
@@ -48,6 +49,8 @@ OVERLAY_DIRS = [
 ]
 OWNED_PATHS = ["tasmota/user_config_override.h", "platformio_override.ini",
                "tasmota/tasmota_xdrv_driver/xdrv_95_cc1101.ino", "tasmota/cc1101_node/"]
+USB_PATCH = os.path.join(HERE, "overlay", "usb-always-on.patch")
+PATCHED_PATHS = ["tasmota/tasmota.ino"]              # what USB_PATCH changes
 
 
 def run(cmd, cwd=None, check=True):
@@ -71,9 +74,11 @@ def assert_upstream_clean():
         status, path = line[:2], line[3:]
         if status.strip() in ("??", "A") and any(path.startswith(p) for p in OWNED_PATHS):
             continue                                  # our additions
+        if status.strip() == "M" and path in PATCHED_PATHS:
+            continue                                  # apply_patch() has just restored and patched it
         bad.append(line)
     if bad:
-        sys.exit("Upstream tree has unexpected changes (overlay must only ADD files):\n" + "\n".join(bad))
+        sys.exit("Upstream tree has unexpected changes (only the overlay's files and %s may differ):\n%s" % (", ".join(PATCHED_PATHS), "\n".join(bad)))
 
 
 def apply_overlay():
@@ -87,6 +92,12 @@ def apply_overlay():
             shutil.rmtree(dst)
         shutil.copytree(src_dir, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "build", "tests"))
     print("overlay applied")
+
+
+def apply_patch():
+    # Start from the pinned files each time, so that a changed patch or a second build works.
+    run(["git", "checkout", "--quiet", TASMOTA_SHA, "--"] + PATCHED_PATHS, cwd=CLONE)
+    run(["git", "apply", USB_PATCH], cwd=CLONE)
 
 
 def pio(args, jobs):
@@ -127,6 +138,7 @@ def main():
     args = ap.parse_args()
     ensure_clone()
     apply_overlay()
+    apply_patch()
     assert_upstream_clean()
     if args.overlay_only:
         return
