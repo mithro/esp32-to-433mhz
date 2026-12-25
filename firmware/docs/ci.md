@@ -12,7 +12,7 @@ The workflow has three independent jobs:
 Installs `uv`, then runs `python3 firmware/build.py`. `build.py` fetches
 PlatformIO, clones the pinned upstream Tasmota (`v15.5.0`,
 SHA `4561b519…`), applies the overlay in `firmware/overlay/` +
-`firmware/src/` + `firmware/decoders/`, and compiles the
+`firmware/src/` + `firmware/decoders/` and the USB patch, and compiles the
 `tasmota32c3-cc1101` environment. The resulting `.bin`/`.elf`/`.map` and
 `build-info.json` are uploaded as the `cc1101-node-firmware` artifact.
 

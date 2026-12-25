@@ -1,6 +1,6 @@
 # Firmware build (Plan B)
 
-Tasmota **v15.5.0** + our overlay (driver `xdrv_95_cc1101.ino`, `tasmota/cc1101_node/`, config/env files). Nothing upstream is edited — see `build.py`'s `assert_upstream_clean()`, which refuses to build if the Tasmota checkout has any tracked-file change outside the overlay's own additions.
+Tasmota **v15.5.0** + our overlay (driver `xdrv_95_cc1101.ino`, `tasmota/cc1101_node/`, config/env files). One upstream file is changed, [to keep USB on](#usb-connects-at-any-time) — see `build.py`'s `assert_upstream_clean()`, which refuses to build if the Tasmota checkout has any other tracked-file change outside the overlay's own additions.
 
     uv tool install platformio                 # once
     uv run firmware/build.py
@@ -22,6 +22,41 @@ To produce the pinned-safeboot combined image, build both envs then merge:
 `build.py --overlay-only` just refreshes the copied-in overlay files without compiling;
 `build.py --clean` wipes the PlatformIO `.pio/build` dir first (use after changing build flags,
 not needed for ordinary `.ino`/decoder edits).
+
+## USB connects at any time
+
+**A node must appear on USB whenever a computer is plugged in**, however long it has been running.
+
+Tasmota as released does not do that. It looks for a USB host for 250 ms as it starts, and if there
+is none it switches USB off until the next restart. A node powered from its header, or from the same
+supply as a Raspberry Pi that boots more slowly than it does, is then missing from USB while it works
+normally over WiFi. `build.py` applies [`overlay/usb-always-on.patch`](overlay/usb-always-on.patch),
+which keeps the USB console on with no host attached.
+
+[esp32-to-gps](https://github.com/mithro/esp32-to-gps/blob/main/firmware/docs/HWTEST-RESULTS.md#usb-console-faults-2026-11-22-to-2026-12-02)
+found the fault and tested the same change on its boards. **It has not been tried on these nodes yet.**
+Its second USB change, a 1 ms write timeout, is for Tasmota 16 and is left out on purpose: the older
+USB driver in v15.5.0 (arduino-esp32 3.3.8) gives up on an unread port by itself after 100 ms, and
+would drop output with a shorter timeout.
+
+The safeboot that Tasmota downloads into `tasmota32c3-cc1101.factory.bin` does not have the change.
+The one in `tasmota32c3-cc1101-combined.factory.bin` is built from the same patched tree, so it does.
+
+### Testing it
+
+The cable must reach a computer without the node restarting: use a USB hub with its own power supply,
+with the hub's cable to the computer unplugged.
+
+1. Plug the node into the hub with no computer connected, and wait at least a minute.
+2. Connect the hub to the computer. Within a few seconds the computer should list USB device
+   `303a:1001`, on Linux as `/dev/ttyACM*`.
+3. Open that port and send `CcStatus`. The node should answer, and `Status 1` should show an `Uptime`
+   from before you connected the computer.
+4. Disconnect the computer, wait, and connect it again. The node should come back each time.
+5. Leave it connected with no program reading the port. The web page should still answer promptly.
+
+A node that shows up as `303a:1001` but never answers, on USB or WiFi, has a different fault: see
+[`docs/bootloader-recovery.md`](docs/bootloader-recovery.md).
 
 ## First flash (native USB, factory image)
 
